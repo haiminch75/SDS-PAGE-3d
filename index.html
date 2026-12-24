@@ -555,7 +555,7 @@
   addContactShadow(HOMES.castStand.x, HOMES.castStand.z, 2.4, 1.4);
   const castBase = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.22, 1.0), new THREE.MeshStandardMaterial({ color: 0xe6ebf0, roughness: 0.45 }));
   castBase.position.y = 0.11; castGrp.add(castBase);
-  const gasketPad = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.08, 0.44), new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7 }));
+  const gasketPad = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.09, 0.46), new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.62 }));
   gasketPad.position.y = 0.26; castGrp.add(gasketPad);
   const clampL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.05, 0.36), greenClampMat);
   clampL.position.set(-0.88, 1.24, 0); clampL.userData.dragId = "clampFrame"; castGrp.add(clampL);
@@ -586,6 +586,30 @@
     tooth.position.set(i * 0.24, 0.72, 0); combGrp.add(tooth);
   }
   cassette.add(combGrp);
+
+  // Filter paper strip (for blotting dry residual water after leak check & water seal pour-off!)
+  const filterStrip = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 0.92, 0.03),
+    new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.92 })
+  );
+  filterStrip.visible = false;
+  scene.add(filterStrip);
+
+  // Animated water stream used when pouring off water seal / leak-test water
+  const pourOutStream = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.035, 0.055, 1.35, 10),
+    new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.0 })
+  );
+  pourOutStream.visible = false;
+  scene.add(pourOutStream);
+
+  // Small waste beaker beside casting stand to receive poured-off seal water
+  const wasteBeaker = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.32, 0.28, 0.56, 18, 1, true),
+    glassMat
+  );
+  wasteBeaker.position.set(HOMES.castStand.x + 1.55, 0.28, HOMES.castStand.z + 0.1);
+  scene.add(wasteBeaker);
 
   // Vertical Electrophoresis Tank
   const tankGrp = new THREE.Group(); tankGrp.position.copy(HOMES.elecTank); scene.add(tankGrp);
@@ -905,7 +929,9 @@
       cassette.rotation.set(0, 0, 0);
       if (cassette.parent !== scene) scene.add(cassette);
     } else {
-      cassette.position.set(HOMES.castStand.x, S.clampedOnStand ? 1.24 : 1.48, HOMES.castStand.z);
+      cassette.position.set(HOMES.castStand.x, S.clampedOnStand ? 1.22 : 1.54, HOMES.castStand.z);
+      clampL.position.x = S.clampedOnStand ? -0.82 : -1.04;
+      clampR.position.x = S.clampedOnStand ? 0.82 : 1.04;
       cassette.rotation.set(0, 0, 0);
       if (cassette.parent !== scene) scene.add(cassette);
     }
@@ -1057,7 +1083,7 @@
     else if (key === "stacking") S.anim = { type: "stacking", t: 0, dur: 1.7 };
     else if (key === "mount") S.anim = { type: "mount", t: 0, dur: 1.5 };
     else if (key === "load") S.anim = { type: "load", t: 0, dur: 1.8 };
-    else if (key === "stain") S.anim = { type: "stain", t: 0, dur: 2.2 };
+    else if (key === "stain") S.anim = { type: "stain", t: 0, dur: 3.6 };
   }
 
   // ==================== UI ====================
@@ -1211,12 +1237,38 @@
     if (S.anim) {
       S.anim.t += dt;
       const p = Math.min(1, S.anim.t / S.anim.dur);
+      const hudEl = document.getElementById("live-hud");
+      const hudTx = document.getElementById("live-hud-text");
+      if (hudEl) hudEl.classList.add("show");
       if (S.anim.type === "leak") {
         S.leakChecked = true;
-        waterBottle.g.position.lerp(HOMES.castStand.clone().add(new THREE.Vector3(-0.7, 2.5, 0)), 0.2);
-        waterBottle.g.rotation.z = -Math.sin(p * Math.PI) * 0.9;
-        if (p >= 1) { S.anim = null; AudioFX.ok(); toast("检漏合格，无渗漏！", "ok"); goToStep(3, true); }
+        if (p < 0.45) {
+          const q = p / 0.45;
+          if (hudTx) hudTx.textContent = "1/3 向玻璃板间注入蒸馏水检漏…";
+          waterBottle.g.position.lerp(HOMES.castStand.clone().add(new THREE.Vector3(-0.7, 2.5, 0)), 0.22);
+          waterBottle.g.rotation.z = -Math.sin(q * Math.PI) * 0.9;
+          pourOutStream.visible = false; filterStrip.visible = false;
+        } else if (p < 0.72) {
+          const q = (p - 0.45) / 0.27;
+          if (hudTx) hudTx.textContent = "2/3 无渗漏！倾斜胶盒倒净检漏水…";
+          cassette.rotation.z = -Math.sin(q * Math.PI) * 1.12;
+          pourOutStream.visible = true; pourOutStream.material.opacity = 0.85 * Math.sin(q * Math.PI);
+          pourOutStream.position.set(HOMES.castStand.x + 1.38, 1.05, HOMES.castStand.z + 0.08);
+          filterStrip.visible = false;
+        } else {
+          const q = (p - 0.72) / 0.28;
+          if (hudTx) hudTx.textContent = "3/3 窄条滤纸伸入缝隙吸干残留水珠！";
+          cassette.rotation.z = 0; pourOutStream.visible = false;
+          filterStrip.visible = true;
+          filterStrip.position.set(HOMES.castStand.x + (q - 0.5) * 0.65, 2.15 - Math.abs(Math.sin(q * Math.PI * 2)) * 0.32, HOMES.castStand.z + 0.06);
+        }
+        if (p >= 1) {
+          cassette.rotation.z = 0; pourOutStream.visible = false; filterStrip.visible = false;
+          if (hudEl) hudEl.classList.remove("show");
+          S.anim = null; AudioFX.ok(); toast("检漏合格！已倒净并用滤纸吸干残水。", "ok"); goToStep(3, true);
+        }
       } else if (S.anim.type === "pour_res") {
+        if (hudTx) hudTx.textContent = "缓慢灌注 12% 分离胶至距短板顶端 2 cm…";
         S.resLevel = p;
         resBeaker.g.position.lerp(HOMES.castStand.clone().add(new THREE.Vector3(-0.7, 2.4, 0)), 0.2);
         resBeaker.g.rotation.z = -Math.sin(p * Math.PI) * 0.95;
@@ -1226,9 +1278,46 @@
         updateProgUI(p, `水封聚合 ${Math.round(p * 30)} / 30 min`);
         if (p >= 1) { S.resPolymerized = true; S.anim = null; AudioFX.ok(); toast("分离胶聚合完成，界面平整！", "ok"); goToStep(6, true); }
       } else if (S.anim.type === "stacking") {
-        S.stkPoured = p > 0.25; S.combIn = p > 0.6;
-        updateProgUI(p, `浓缩胶聚合 ${Math.round(p * 20)} / 20 min`);
-        if (p >= 1) { S.stkPoured = true; S.combIn = true; S.anim = null; AudioFX.ok(); toast("浓缩胶聚合完成，请拔出梳子", "ok"); goToStep(7, true); }
+        if (p < 0.28) {
+          // 1/4 Tilt gel cassette and visibly pour off the water seal layer into waste beaker!
+          const q = p / 0.28;
+          if (hudTx) hudTx.textContent = "1/4 倾斜胶盒，彻底倾倒水封层至废液杯…";
+          cassette.rotation.z = -Math.sin(q * Math.PI) * 1.15;
+          pourOutStream.visible = true; pourOutStream.material.opacity = 0.88 * Math.sin(q * Math.PI);
+          pourOutStream.position.set(HOMES.castStand.x + 1.38, 1.05, HOMES.castStand.z + 0.08);
+          filterStrip.visible = false;
+          updateProgUI(p, "1/4 倾倒水封层…");
+        } else if (p < 0.50) {
+          // 2/4 Narrow filter paper strip dips into plate slot and blots residual water dry!
+          const q = (p - 0.28) / 0.22;
+          cassette.rotation.z = 0; pourOutStream.visible = false;
+          S.overlayed = false;
+          filterStrip.visible = true;
+          filterStrip.position.set(HOMES.castStand.x + (q - 0.5) * 0.72, 2.08 - Math.abs(Math.sin(q * Math.PI * 2.5)) * 0.28, HOMES.castStand.z + 0.06);
+          if (hudTx) hudTx.textContent = "2/4 用窄条滤纸轻轻吸干胶面残留水分！";
+          updateProgUI(p, "2/4 滤纸吸干残水…");
+        } else if (p < 0.78) {
+          // 3/4 Pour 5% stacking gel smoothly from beaker
+          const q = (p - 0.50) / 0.28;
+          filterStrip.visible = false; S.stkPoured = true;
+          stkBeaker.g.position.lerp(HOMES.castStand.clone().add(new THREE.Vector3(-0.7, 2.4, 0)), 0.2);
+          stkBeaker.g.rotation.z = -Math.sin(q * Math.PI) * 0.88;
+          if (hudTx) hudTx.textContent = "3/4 灌注 5% 浓缩胶至短板顶端…";
+          updateProgUI(p, "3/4 灌注 5% 浓缩胶…");
+        } else {
+          // 4/4 Insert green comb smoothly into stacking gel
+          const q = (p - 0.78) / 0.22;
+          stkBeaker.g.rotation.z = 0;
+          S.combIn = true; combGrp.position.y = 0.55 * (1 - q);
+          if (hudTx) hudTx.textContent = "4/4 平稳插入绿色梳子，聚合 20 min！";
+          updateProgUI(p, `4/4 插梳聚合 ${Math.round(q * 20)} / 20 min`);
+        }
+        if (p >= 1) {
+          cassette.rotation.z = 0; pourOutStream.visible = false; filterStrip.visible = false;
+          combGrp.position.y = 0; stkBeaker.g.rotation.z = 0;
+          if (hudEl) hudEl.classList.remove("show");
+          S.stkPoured = true; S.combIn = true; S.anim = null; AudioFX.ok(); toast("已倒水吸干、灌满浓缩胶并插梳聚合完成！", "ok"); goToStep(7, true);
+        }
       } else if (S.anim.type === "mount") {
         S.mounted = true; S.bufFilled = p > 0.35;
         bufBottle.g.position.lerp(HOMES.elecTank.clone().add(new THREE.Vector3(-0.8, 2.7, 0)), 0.2);
@@ -1247,6 +1336,7 @@
           AudioFX.ok(); toast("蛋白质蓝带清晰显现！", "ok"); renderUI();
         }
       }
+      if (!S.anim && hudEl) hudEl.classList.remove("show");
       sync3D();
     }
 
